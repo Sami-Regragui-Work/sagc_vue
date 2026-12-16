@@ -1,6 +1,6 @@
 # 🔐 SAGC Vue — Authentication & Profile Management Frontend
 
-A Vue 3 single-page application for user authentication and profile management: register, sign in (email/password or Google), view and edit a rich profile, change your password, and delete your account. It is the frontend half of a two-repository project and talks to a separate Laravel REST API over HTTP with Bearer-token authentication.
+A Vue 3 single-page application for user authentication and profile management: register, sign in (email/password or OAuth), view and edit a rich profile, change your password, and delete your account. It is the frontend half of a two-repository project and talks to a separate Laravel REST API over HTTP with Bearer-token authentication.
 
 > **Backend API repository:** [sagc_api](https://github.com/Sami-Regragui-Work/sagc_api) (Laravel) — this frontend does nothing useful without it, so start the backend first (see [Getting Started](#getting-started)).
 
@@ -30,7 +30,7 @@ SAGC Vue is the browser client for an **Authentication System and Profile Manage
 
 **Main objectives:**
 
-- Provide email/password registration and login, plus "Continue with Google" OAuth sign-in.
+- Provide email/password registration and login, plus "Continue with OAuth" OAuth sign-in.
 - Protect the profile page behind a route guard so only authenticated users can reach it.
 - Let users view and update their full profile (identity, contact, address, birthdate, bio, avatar URL).
 - Let local (non-OAuth) users change their password, and any user log out or permanently delete their account.
@@ -43,7 +43,7 @@ SAGC Vue is the browser client for an **Authentication System and Profile Manage
 
 - Register with username, email, password and password confirmation, with client-side validation (username ≥ 3 characters, password ≥ 8 characters, passwords must match) and flattened display of backend `422` validation errors.
 - Sign in with email and password; backend error messages are shown in the form.
-- "Continue with Google" button on both the login and register pages, redirecting to the backend's Google OAuth endpoint.
+- "Continue with OAuth" button on both the login and register pages, redirecting to the backend's OAuth 2.0 endpoint.
 - Session persistence: the token and user object are kept in a Pinia store and mirrored to `localStorage`, so a page reload keeps you signed in.
 - Logout calls the API, then clears the local session and returns to `/login` (local cleanup happens even if the API call fails).
 
@@ -70,7 +70,7 @@ SAGC Vue is the browser client for an **Authentication System and Profile Manage
 **5. UI / UX**
 
 - Emerald/teal gradient theme, glassy cards, rounded inputs with focus rings, loading spinners on submit buttons and while the profile loads — all utility classes via Tailwind CSS loaded from CDN.
-- One reusable `AuthForm` component (title, fields slot, footer slot, error banner, loading state) shared by the login and register views, and a shared `SocialAuth` component for the Google button.
+- One reusable `AuthForm` component (title, fields slot, footer slot, error banner, loading state) shared by the login and register views, and a shared `SocialAuth` component for the OAuth button.
 
 ---
 
@@ -114,7 +114,7 @@ Exact versions as declared in `package.json` (caret/tilde ranges are what the fi
 The app is a small layered SPA. `src/main.js` creates the app, installs Pinia and the router, and mounts on `#app`; `src/App.vue` is just a `<router-view />` shell.
 
 - **Views** (`src/views/`) — one component per route, lazy-loaded via dynamic `import()` so each route is its own chunk: `auth/LoginView.vue`, `auth/RegisterView.vue`, `ProfileView.vue`, `NotFoundView.vue`. Views own their form state and call services; they contain no raw HTTP.
-- **Components** (`src/components/`) — reusable building blocks: `AuthForm.vue` (form shell with `fields`/`footer` slots, error formatting, loading spinner) and `SocialAuth.vue` (Google sign-in link built from the API base URL).
+- **Components** (`src/components/`) — reusable building blocks: `AuthForm.vue` (form shell with `fields`/`footer` slots, error formatting, loading spinner) and `SocialAuth.vue` (OAuth sign-in link built from the API base URL).
 - **Router** (`src/router/index.js`) — `createWebHistory` routing plus a global `beforeEach` guard that (1) completes the OAuth callback when `token`/`user` query params are present, and (2) redirects unauthenticated users away from `requiresAuth` routes.
 - **Store** (`src/store/auth.js`) — a single Pinia `auth` store: state `token` + `user` (hydrated from `localStorage`), getters `isAuthenticated` and `username`, actions `setAuthData()` / `clearAuth()` that keep state and `localStorage` in sync.
 - **Services** (`src/services/`) — the API layer. `api.js` creates one shared Axios instance (base URL from env, `Accept: application/json`, request interceptor attaching `Authorization: Bearer <token>` from `localStorage`). `auth.js` wraps login/register/logout; `profile.js` wraps get/update profile, update password, and delete account. Views and the store never call Axios directly.
@@ -135,7 +135,7 @@ Data flow for a typical action: **View → service → Axios instance (Bearer he
 │   │   └── logo.png
 │   ├── components/
 │   │   ├── AuthForm.vue        # Reusable auth form shell (slots, error, loading)
-│   │   └── SocialAuth.vue      # "Continue with Google" button
+│   │   └── SocialAuth.vue      # "Continue with OAuth" button
 │   ├── router/
 │   │   └── index.js            # Routes + auth guard + OAuth callback handling
 │   ├── services/
@@ -169,7 +169,7 @@ Data flow for a typical action: **View → service → Axios instance (Bearer he
 ### Prerequisites
 
 - **Node.js + npm** — no version is pinned in `package.json` (no `engines` field); use a current Node.js LTS (18 or newer) with its bundled npm. Check with `node -v` and `npm -v`.
-- **The backend running** — [sagc_api](https://github.com/Sami-Regragui-Work/sagc_api) (Laravel) must be up and reachable, by default at `http://localhost:8000`. Follow that repo's README for its setup (database, migrations, Google OAuth credentials, CORS).
+- **The backend running** — [sagc_api](https://github.com/Sami-Regragui-Work/sagc_api) (Laravel) must be up and reachable, by default at `http://localhost:8000`. Follow that repo's README for its setup (database, migrations, OAuth 2.0 credentials, CORS).
 - **Git**, to clone both repositories.
 
 ### Startup order (important)
@@ -268,7 +268,7 @@ There is no `dev`, `preview`, or `test` script.
 
 - **Base URL:** `process.env.VUE_APP_API_URL`, defaulting to `http://localhost:8000/api` (see `.env.example`).
 - **HTTP client:** one shared Axios instance (`src/services/api.js`) with `Accept: application/json`. A request interceptor reads `token` from `localStorage` and adds `Authorization: Bearer <token>` to every request when present.
-- **CORS / OAuth configuration** live on the backend side — the API must allow requests from the frontend origin (default `http://localhost:8080`) and its Google redirect must send users back to this app.
+- **CORS / OAuth configuration** live on the backend side — the API must allow requests from the frontend origin (default `http://localhost:8080`) and its OAuth redirect must send users back to this app.
 
 ### Endpoints called by this frontend
 
@@ -281,14 +281,14 @@ There is no `dev`, `preview`, or `test` script.
 | `PATCH /me` | `services/profile.js` | Update profile (only changed fields are sent) |
 | `PATCH /me/password` | `services/profile.js` | Change password (local accounts only) |
 | `DELETE /me` | `services/profile.js` | Permanently delete the account |
-| `GET /auth/google/redirect` | `components/SocialAuth.vue` (browser redirect) | Start Google OAuth on the backend |
+| OAuth redirect endpoint | `components/SocialAuth.vue` (browser redirect) | Start OAuth 2.0 on the backend |
 | `GET /avatar-proxy?url=…` | `views/ProfileView.vue` (image `src`) | Proxy remote avatar images |
 
 ### Auth flow
 
 1. **Register / login:** the view posts credentials via `authService`; on success the returned `token` and `user` are saved with `authStore.setAuthData()`, which writes them to Pinia state and `localStorage` (`token`, `user` keys), then the router navigates to `/me`.
 2. **Authenticated requests:** the Axios interceptor attaches the stored token as a Bearer header automatically.
-3. **Google OAuth:** clicking "Continue with Google" sends the browser to `${VUE_APP_API_URL}/auth/google/redirect`. After Google sign-in, the backend redirects back to this app with `?token=…&user=…` query parameters; the router guard parses them, stores the session, strips the parameters from the URL, and forwards to `/me`.
+3. **OAuth 2.0:** clicking "Continue with OAuth" sends the browser to `the backend OAuth redirect endpoint under `${VUE_APP_API_URL}``. After OAuth sign-in, the backend redirects back to this app with `?token=…&user=…` query parameters; the router guard parses them, stores the session, strips the parameters from the URL, and forwards to `/me`.
 4. **Guard:** navigating to `/me` without a token redirects to `/login`. Note the guard only checks that a token exists locally — validity is enforced by the API; if `GET /me` fails on the profile page, the session is cleared and the user is sent to `/login`.
 5. **Logout:** `POST /logout` is attempted, then local state/`localStorage` are cleared regardless of the result, and the user lands on `/login`.
 6. **Delete account:** after confirmation in the modal, `DELETE /me` is called, the session is cleared, and the user is sent to `/login`.
@@ -300,8 +300,8 @@ There is no `dev`, `preview`, or `test` script.
 | Route | Name | View | Access | Description |
 | --- | --- | --- | --- | --- |
 | `/` | — | — | Public | Redirects to `/login` |
-| `/login` | `login` | `views/auth/LoginView.vue` | Public | Email/password sign-in + Google button; link to register |
-| `/register` | `register` | `views/auth/RegisterView.vue` | Public | Sign-up form with client-side validation + Google button |
+| `/login` | `login` | `views/auth/LoginView.vue` | Public | Email/password sign-in + OAuth button; link to register |
+| `/register` | `register` | `views/auth/RegisterView.vue` | Public | Sign-up form with client-side validation + OAuth button |
 | `/me` | `Profile` | `views/ProfileView.vue` | **Authenticated** (`requiresAuth`) | Profile view/edit, password change, logout, delete account |
 | `/:pathMatch(.*)*` | `NotFound` | `views/NotFoundView.vue` | Public | 404 page with a "Go Home" link |
 
@@ -313,13 +313,13 @@ All views are lazy-loaded (route-level code splitting), and routing uses HTML5 h
 
 With the backend running on `http://localhost:8000` and `npm run serve` up:
 
-1. Open `http://localhost:8080` — you should be redirected to `/login` and see the "Welcome Back" form with a "Continue with Google" button.
+1. Open `http://localhost:8080` — you should be redirected to `/login` and see the "Welcome Back" form with a "Continue with OAuth" button.
 2. Go to `/register`, create an account (username ≥ 3 chars, password ≥ 8 chars) — you should land on `/me` with your profile pre-filled.
 3. Edit a field (e.g. city) — "Update Profile" becomes enabled; save and confirm the success message. Reload the page: you stay signed in and the change persists (token in `localStorage`).
 4. Try a wrong current password in the change-password form — an error message appears; then change it correctly and confirm the success message.
 5. Log out — you return to `/login`; manually visiting `/me` now redirects back to `/login`.
 6. Log in again with the new password to confirm the change took effect.
-7. (If Google OAuth is configured on the backend) Use "Continue with Google" — after consent you should return to the app and land on `/me`, with no `token` left visible in the URL, and the password section showing the "disabled for OAuth" notice.
+7. (If OAuth 2.0 is configured on the backend) Use "Continue with OAuth" — after consent you should return to the app and land on `/me`, with no `token` left visible in the URL, and the password section showing the "disabled for OAuth" notice.
 8. Visit a nonsense URL such as `/does-not-exist` — the 404 page appears.
 9. Run `npm run lint` (no errors) and `npm run build` (completes and produces `dist/`).
 
@@ -338,7 +338,7 @@ There is **no automated test setup** in this repository: no test script in `pack
 - **Port 8080 already in use** — Vue CLI automatically moves to the next free port and prints the real URL; use that URL (and make sure the backend CORS/OAuth settings allow that origin), or force one with `npm run serve -- --port <port>`.
 - **Changed `.env` but nothing changed** — env values are read at startup and baked into the bundle. Restart the dev server; for production, rebuild with `npm run build`.
 - **Stuck being redirected to `/login`, or profile won't load** — the stored token is missing/expired/invalid; the profile page clears the session when `GET /me` fails. Log in again. To reset manually, clear the `token` and `user` keys from `localStorage` in your browser dev tools.
-- **Google button leads to an error page** — Google OAuth is configured on the backend (client credentials and redirect URIs in `sagc_api`); check that side, and that the backend redirects back to this frontend's origin with the `token`/`user` parameters.
+- **OAuth button leads to an error page** — OAuth 2.0 is configured on the backend (client credentials and redirect URIs in `sagc_api`); check that side, and that the backend redirects back to this frontend's origin with the `token`/`user` parameters.
 - **Refreshing on `/me` gives a server 404 in production** — history-mode routing needs an SPA fallback: configure your static host to serve `index.html` for unknown paths.
 - **Avatar image doesn't load** — remote avatars go through `${VUE_APP_API_URL}/avatar-proxy`; make sure `VUE_APP_API_URL` is set (this URL is built from the env var directly) and the backend proxy endpoint is reachable.
 - **Styles missing / unstyled page** — Tailwind is loaded from the jsDelivr CDN in `public/index.html`, so the browser needs internet access; check for blocked CDN requests.
@@ -361,4 +361,4 @@ Educational and open for internal/professional/commercial adaptation with this R
 ---
 
 **Tech stack:** Vue 3 | Vue Router 4 | Pinia | Axios | Tailwind CSS 4 (CDN) | Vue CLI 5 — backed by the Laravel API in [sagc_api](https://github.com/Sami-Regragui-Work/sagc_api)
-**Goal:** A clean, token-authenticated frontend for account registration, Google sign-in, and full profile management.
+**Goal:** A clean, token-authenticated frontend for account registration, OAuth sign-in, and full profile management.
