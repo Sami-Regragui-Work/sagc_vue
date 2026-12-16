@@ -1,9 +1,19 @@
 import { defineStore } from "pinia";
 
+function storedUser() {
+    try {
+        const raw = localStorage.getItem("user");
+        return raw ? JSON.parse(raw) : null;
+    } catch {
+        localStorage.removeItem("user");
+        return null;
+    }
+}
+
 export const useAuthStore = defineStore("auth", {
     state: () => ({
-        token: localStorage.getItem("token") ?? null,
-        user: localStorage.getItem("user") ? JSON.parse(localStorage.getItem("user")) : null,
+        token: localStorage.getItem("token"),
+        user: storedUser(),
     }),
     getters: {
         isAuthenticated: (state) => !!state.token,
@@ -14,6 +24,11 @@ export const useAuthStore = defineStore("auth", {
             this.token = token;
             this.user = user;
             localStorage.setItem("token", token);
+            if (user) localStorage.setItem("user", JSON.stringify(user));
+            else localStorage.removeItem("user");
+        },
+        setUser(user) {
+            this.user = user;
             if (user) localStorage.setItem("user", JSON.stringify(user));
         },
         clearAuth() {

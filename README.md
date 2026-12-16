@@ -41,21 +41,22 @@ SAGC Vue is the browser client for an **Authentication System and Profile Manage
 
 **1. Authentication**
 
-- Register with username, email, password and password confirmation, with client-side validation (username ≥ 3 characters, password ≥ 8 characters, passwords must match) and flattened display of backend `422` validation errors.
-- Sign in with email and password; backend error messages are shown in the form.
+- Register with username, email, password and password confirmation, with client-side validation (valid email, username ≥ 3 characters, password ≥ 8 characters, passwords must match) and flattened display of backend `422` validation errors.
+- Sign in with email and password (email format validated client-side); backend and network error messages are shown in the form via one shared error helper (`src/services/errors.js`).
 - "Continue with OAuth" button on both the login and register pages, redirecting to the backend's OAuth 2.0 endpoint.
-- Session persistence: the token and user object are kept in a Pinia store and mirrored to `localStorage`, so a page reload keeps you signed in.
+- Session persistence: the token and user object are kept in a Pinia store and mirrored to `localStorage`, so a page reload keeps you signed in (a corrupted stored user object is discarded instead of crashing startup).
+- A `401` response on any protected call clears the stored session and returns to `/login`; login/register failures stay on the form with their error message.
 - Logout calls the API, then clears the local session and returns to `/login` (local cleanup happens even if the API call fails).
 
 **2. Route Protection**
 
-- `/me` (profile) is marked `meta: { requiresAuth: true }`; unauthenticated visitors are redirected to `/login`.
+- `/me` (profile) is marked `meta: { requiresAuth: true }`; unauthenticated visitors are redirected to `/login`. `/login` and `/register` are guest-only: already-authenticated users are forwarded to `/me`.
 - `/` redirects to `/login`, and any unknown path renders a styled 404 page.
-- The router guard also handles the OAuth callback: it reads `token` and `user` query parameters returned by the backend, stores them, strips them from the URL with `history.replaceState`, and forwards to `/me`.
+- The router guard also handles the OAuth callback: it reads `token`/`user` query parameters returned by the backend (a token alone is enough — the profile page refetches the user), strips them from the URL with `history.replaceState`, and forwards to `/me`. An `error` parameter lands on `/login` with a failure message.
 
 **3. Profile Management**
 
-- On load, the profile page fetches the current user from the API and pre-fills the form; if that fetch fails, the session is cleared and the user is sent back to `/login`.
+- On load, the profile page fetches the current user from the API and pre-fills the form; only a `401` clears the session and returns to `/login` — a network/server error is shown and the session is kept.
 - Editable fields: username, email, first name, last name, phone, country, city, postal code, address, birthdate, bio, and avatar URL.
 - Avatar preview with initials fallback; remote avatars are loaded through the backend's avatar-proxy endpoint.
 - "Update Profile" stays disabled until something actually changed, and only the changed fields are sent (`PATCH` with a diff).
@@ -63,7 +64,7 @@ SAGC Vue is the browser client for an **Authentication System and Profile Manage
 
 **4. Password & Account**
 
-- Change-password form (current password, new password, confirmation) with a validity check (matching passwords, ≥ 8 characters).
+- Change-password form (current password, new password, confirmation) with explicit validation messages (matching passwords, ≥ 8 characters, different from the current password).
 - Password change is disabled with an explanatory notice for OAuth accounts (`oauth_provider` set), since those users have no local password.
 - Account deletion behind a confirmation modal warning that the action is permanent.
 
@@ -115,9 +116,9 @@ The app is a small layered SPA. `src/main.js` creates the app, installs Pinia an
 
 - **Views** (`src/views/`) — one component per route, lazy-loaded via dynamic `import()` so each route is its own chunk: `auth/LoginView.vue`, `auth/RegisterView.vue`, `ProfileView.vue`, `NotFoundView.vue`. Views own their form state and call services; they contain no raw HTTP.
 - **Components** (`src/components/`) — reusable building blocks: `AuthForm.vue` (form shell with `fields`/`footer` slots, error formatting, loading spinner) and `SocialAuth.vue` (OAuth sign-in link built from the API base URL).
-- **Router** (`src/router/index.js`) — `createWebHistory` routing plus a global `beforeEach` guard that (1) completes the OAuth callback when `token`/`user` query params are present, and (2) redirects unauthenticated users away from `requiresAuth` routes.
-- **Store** (`src/store/auth.js`) — a single Pinia `auth` store: state `token` + `user` (hydrated from `localStorage`), getters `isAuthenticated` and `username`, actions `setAuthData()` / `clearAuth()` that keep state and `localStorage` in sync.
-- **Services** (`src/services/`) — the API layer. `api.js` creates one shared Axios instance (base URL from env, `Accept: application/json`, request interceptor attaching `Authorization: Bearer <token>` from `localStorage`). `auth.js` wraps login/register/logout; `profile.js` wraps get/update profile, update password, and delete account. Views and the store never call Axios directly.
+- **Router** (`src/router/index.js`) — `createWebHistory` routing plus a global `beforeEach` guard that (1) completes the OAuth callback (`token`/`user`/`error` query params), (2) redirects unauthenticated users away from `requiresAuth` routes, and (3) forwards authenticated users away from guest-only routes.
+- **Store** (`src/store/auth.js`) — a single Pinia `auth` store: state `token` + `user` (hydrated from `localStorage`), getters `isAuthenticated` and `username`, actions `setAuthData()` / `setUser()` / `clearAuth()` that keep state and `localStorage` in sync.
+- **Services** (`src/services/`) — the API layer. `api.js` creates one shared Axios instance (base URL from env, `Accept: application/json`, request interceptor attaching `Authorization: Bearer <token>` from `localStorage`). `auth.js` wraps login/register/logout; `profile.js` wraps get/update profile, update password, and delete account; `errors.js` normalizes API/network errors into one readable message. A response interceptor turns a `401` on protected calls into a session clear + redirect to `/login`. Views and the store never call Axios directly.
 
 Data flow for a typical action: **View → service → Axios instance (Bearer header added) → Laravel API → response stored via Pinia/`localStorage` → router navigation.**
 
@@ -141,6 +142,7 @@ Data flow for a typical action: **View → service → Axios instance (Bearer he
 │   ├── services/
 │   │   ├── api.js              # Shared Axios instance + Bearer interceptor
 │   │   ├── auth.js             # login / register / logout calls
+│   │   ├── errors.js           # Shared API/network error messages
 │   │   └── profile.js          # get / update profile, password, delete account
 │   ├── store/
 │   │   └── auth.js             # Pinia auth store (token + user, localStorage)
@@ -267,7 +269,7 @@ There is no `dev`, `preview`, or `test` script.
 **Backend repository:** [sagc_api](https://github.com/Sami-Regragui-Work/sagc_api) (Laravel). The frontend expects its API under the `/api` prefix.
 
 - **Base URL:** `process.env.VUE_APP_API_URL`, defaulting to `http://localhost:8000/api` (see `.env.example`).
-- **HTTP client:** one shared Axios instance (`src/services/api.js`) with `Accept: application/json`. A request interceptor reads `token` from `localStorage` and adds `Authorization: Bearer <token>` to every request when present.
+- **HTTP client:** one shared Axios instance (`src/services/api.js`) with `Accept: application/json`. A request interceptor reads `token` from `localStorage` and adds `Authorization: Bearer <token>` to every request when present; a response interceptor clears the session and redirects to `/login` on a `401` from a protected call.
 - **CORS / OAuth configuration** live on the backend side — the API must allow requests from the frontend origin (default `http://localhost:8080`) and its OAuth redirect must send users back to this app.
 
 ### Endpoints called by this frontend
@@ -289,7 +291,7 @@ There is no `dev`, `preview`, or `test` script.
 1. **Register / login:** the view posts credentials via `authService`; on success the returned `token` and `user` are saved with `authStore.setAuthData()`, which writes them to Pinia state and `localStorage` (`token`, `user` keys), then the router navigates to `/me`.
 2. **Authenticated requests:** the Axios interceptor attaches the stored token as a Bearer header automatically.
 3. **OAuth 2.0:** clicking "Continue with OAuth" sends the browser to `the backend OAuth redirect endpoint under `${VUE_APP_API_URL}``. After OAuth sign-in, the backend redirects back to this app with `?token=…&user=…` query parameters; the router guard parses them, stores the session, strips the parameters from the URL, and forwards to `/me`.
-4. **Guard:** navigating to `/me` without a token redirects to `/login`. Note the guard only checks that a token exists locally — validity is enforced by the API; if `GET /me` fails on the profile page, the session is cleared and the user is sent to `/login`.
+4. **Guards:** navigating to `/me` without a token redirects to `/login`; visiting `/login` or `/register` while authenticated forwards to `/me`. The guard only checks that a token exists locally — validity is enforced by the API, and a `401` from any protected call clears the session and returns to `/login`.
 5. **Logout:** `POST /logout` is attempted, then local state/`localStorage` are cleared regardless of the result, and the user lands on `/login`.
 6. **Delete account:** after confirmation in the modal, `DELETE /me` is called, the session is cleared, and the user is sent to `/login`.
 
@@ -300,8 +302,8 @@ There is no `dev`, `preview`, or `test` script.
 | Route | Name | View | Access | Description |
 | --- | --- | --- | --- | --- |
 | `/` | — | — | Public | Redirects to `/login` |
-| `/login` | `login` | `views/auth/LoginView.vue` | Public | Email/password sign-in + OAuth button; link to register |
-| `/register` | `register` | `views/auth/RegisterView.vue` | Public | Sign-up form with client-side validation + OAuth button |
+| `/login` | `login` | `views/auth/LoginView.vue` | Guest only | Email/password sign-in + OAuth button; link to register |
+| `/register` | `register` | `views/auth/RegisterView.vue` | Guest only | Sign-up form with client-side validation + OAuth button |
 | `/me` | `Profile` | `views/ProfileView.vue` | **Authenticated** (`requiresAuth`) | Profile view/edit, password change, logout, delete account |
 | `/:pathMatch(.*)*` | `NotFound` | `views/NotFoundView.vue` | Public | 404 page with a "Go Home" link |
 
@@ -317,7 +319,7 @@ With the backend running on `http://localhost:8000` and `npm run serve` up:
 2. Go to `/register`, create an account (username ≥ 3 chars, password ≥ 8 chars) — you should land on `/me` with your profile pre-filled.
 3. Edit a field (e.g. city) — "Update Profile" becomes enabled; save and confirm the success message. Reload the page: you stay signed in and the change persists (token in `localStorage`).
 4. Try a wrong current password in the change-password form — an error message appears; then change it correctly and confirm the success message.
-5. Log out — you return to `/login`; manually visiting `/me` now redirects back to `/login`.
+5. Log out — you return to `/login`; manually visiting `/me` now redirects back to `/login`. While signed in, visiting `/login` forwards you to `/me`.
 6. Log in again with the new password to confirm the change took effect.
 7. (If OAuth 2.0 is configured on the backend) Use "Continue with OAuth" — after consent you should return to the app and land on `/me`, with no `token` left visible in the URL, and the password section showing the "disabled for OAuth" notice.
 8. Visit a nonsense URL such as `/does-not-exist` — the 404 page appears.
@@ -337,7 +339,7 @@ There is **no automated test setup** in this repository: no test script in `pack
 - **CORS errors in the browser console** — the Laravel API must allow the frontend origin (`http://localhost:8080` by default, or whichever port Vue CLI actually picked). Fix this in the backend's CORS configuration, not here.
 - **Port 8080 already in use** — Vue CLI automatically moves to the next free port and prints the real URL; use that URL (and make sure the backend CORS/OAuth settings allow that origin), or force one with `npm run serve -- --port <port>`.
 - **Changed `.env` but nothing changed** — env values are read at startup and baked into the bundle. Restart the dev server; for production, rebuild with `npm run build`.
-- **Stuck being redirected to `/login`, or profile won't load** — the stored token is missing/expired/invalid; the profile page clears the session when `GET /me` fails. Log in again. To reset manually, clear the `token` and `user` keys from `localStorage` in your browser dev tools.
+- **Stuck being redirected to `/login`, or profile won't load** — the stored token is missing/expired/invalid; a `401` clears the session automatically. Log in again. To reset manually, clear the `token` and `user` keys from `localStorage` in your browser dev tools.
 - **OAuth button leads to an error page** — OAuth 2.0 is configured on the backend (client credentials and redirect URIs in `sagc_api`); check that side, and that the backend redirects back to this frontend's origin with the `token`/`user` parameters.
 - **Refreshing on `/me` gives a server 404 in production** — history-mode routing needs an SPA fallback: configure your static host to serve `index.html` for unknown paths.
 - **Avatar image doesn't load** — remote avatars go through `${VUE_APP_API_URL}/avatar-proxy`; make sure `VUE_APP_API_URL` is set (this URL is built from the env var directly) and the backend proxy endpoint is reachable.

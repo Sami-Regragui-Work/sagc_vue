@@ -126,9 +126,9 @@
                                 class="flex-1 bg-gradient-to-r from-emerald-600 to-teal-600 text-white py-3 rounded-xl font-semibold hover:from-emerald-700 hover:to-teal-700 disabled:opacity-50 transition-all shadow-lg">
                                 {{ updating ? 'Updating...' : 'Update Profile' }}
                             </button>
-                            <button type="button" @click="logout"
+                            <button type="button" @click="logout" :disabled="loggingOut"
                                 class="flex-1 bg-gray-600 text-white py-3 rounded-xl font-semibold hover:bg-gray-700 transition-all shadow-lg">
-                                Logout
+                                {{ loggingOut ? 'Logging out...' : 'Logout' }}
                             </button>
                             <button type="button" @click="showDeleteModal = true"
                                 class="flex-1 bg-red-600 text-white py-3 rounded-xl font-semibold hover:bg-red-700 transition-all shadow-lg">
@@ -175,7 +175,7 @@
                                     class="w-full px-4 py-3 border border-gray-300 rounded-xl focus:ring-2 focus:ring-emerald-500 focus:border-transparent transition-all"
                                     :disabled="updatingPassword" />
                             </div>
-                            <button type="submit" :disabled="updatingPassword || !isPasswordValid"
+                            <button type="submit" :disabled="updatingPassword"
                                 class="w-full bg-gradient-to-r from-blue-600 to-indigo-600 text-white py-3 rounded-xl font-semibold hover:from-blue-700 hover:to-indigo-700 disabled:opacity-50 transition-all shadow-lg">
                                 {{ updatingPassword ? 'Updating...' : 'Update Password' }}
                             </button>
@@ -223,6 +223,7 @@ import { useRouter } from 'vue-router'
 import { useAuthStore } from '@/store/auth'
 import { authService } from '@/services/auth'
 import { profileService } from '@/services/profile'
+import { errorMessage, isUnauthorized } from '@/services/errors'
 
 const router = useRouter()
 const authStore = useAuthStore()
@@ -241,17 +242,13 @@ const success = ref('')
 
 const showDeleteModal = ref(false)
 const deleting = ref(false)
+const loggingOut = ref(false)
 
 const isDirty = computed(() => {
     const user = authStore.user
     return Object.keys(form.value).some(key =>
         form.value[key] !== (user?.[key] ?? '')
     )
-})
-
-const isPasswordValid = computed(() => {
-    return passwordForm.value.new_password === passwordForm.value.new_password_confirmation &&
-        passwordForm.value.new_password.length >= 8
 })
 
 const getInitials = () => {
@@ -294,14 +291,26 @@ onMounted(async () => {
             avatar_url: userData.avatar_url || ''
         }
     } catch (err) {
-        authStore.clearAuth()
-        router.push('/login')
+        if (isUnauthorized(err)) {
+            authStore.clearAuth()
+            router.push('/login')
+        } else {
+            error.value = errorMessage(err, 'Could not load your profile')
+        }
     } finally {
         loading.value = false
     }
 })
 
 const updateProfile = async () => {
+    if (form.value.username.trim().length < 3) {
+        error.value = 'Username must be at least 3 characters'
+        return
+    }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.value.email.trim())) {
+        error.value = 'Enter a valid email address'
+        return
+    }
     updating.value = true
     error.value = success.value = ''
     try {
@@ -324,17 +333,25 @@ const updateProfile = async () => {
         })
         success.value = data.message || 'Profile updated successfully!'
     } catch (err) {
-        if (err.response?.data?.errors) {
-            error.value = Object.values(err.response.data.errors).flat().join(', ')
-        } else {
-            error.value = err.response?.data?.message || 'Update failed'
-        }
+        error.value = errorMessage(err, 'Update failed')
     } finally {
         updating.value = false
     }
 }
 
 const updatePassword = async () => {
+    if (passwordForm.value.new_password.length < 8) {
+        error.value = 'New password must be at least 8 characters'
+        return
+    }
+    if (passwordForm.value.new_password !== passwordForm.value.new_password_confirmation) {
+        error.value = 'New passwords do not match'
+        return
+    }
+    if (passwordForm.value.new_password === passwordForm.value.current_password) {
+        error.value = 'New password must differ from the current password'
+        return
+    }
     updatingPassword.value = true
     error.value = success.value = ''
     try {
@@ -342,13 +359,14 @@ const updatePassword = async () => {
         success.value = 'Password updated successfully!'
         passwordForm.value = { current_password: '', new_password: '', new_password_confirmation: '' }
     } catch (err) {
-        error.value = err.response?.data?.message || 'Password update failed'
+        error.value = errorMessage(err, 'Password update failed')
     } finally {
         updatingPassword.value = false
     }
 }
 
 const logout = async () => {
+    loggingOut.value = true
     try {
         await authService.logout()
     } catch {
@@ -362,7 +380,8 @@ const avatarUrl = computed(() => {
     const url = authStore.user?.avatar_url
     if (!url) return null
     if (url.startsWith('http://localhost:8000')) return url
-    return `${process.env.VUE_APP_API_URL}/avatar-proxy?url=${encodeURIComponent(url)}`
+    const apiUrl = process.env.VUE_APP_API_URL || 'http://localhost:8000/api'
+    return `${apiUrl}/avatar-proxy?url=${encodeURIComponent(url)}`
 })
 
 const deleteAccount = async () => {
@@ -372,7 +391,7 @@ const deleteAccount = async () => {
         authStore.clearAuth()
         router.push('/login')
     } catch (err) {
-        error.value = err.response?.data?.message || 'Failed to delete account'
+        error.value = errorMessage(err, 'Failed to delete account')
         showDeleteModal.value = false
     } finally {
         deleting.value = false

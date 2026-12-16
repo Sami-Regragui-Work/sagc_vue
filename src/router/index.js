@@ -4,20 +4,19 @@ import { useAuthStore } from "@/store/auth";
 const routes = [
     {
         path: "/",
-        redirect: "login",
+        redirect: "/login",
     },
     {
         path: "/login",
         name: "login",
-        // route level code-splitting
-        // this generates a separate chunk (about.[hash].js) for this route
-        // which is lazy-loaded when the route is visited.
         component: () => import("@/views/auth/LoginView.vue"),
+        meta: { guestOnly: true },
     },
     {
         path: "/register",
         name: "register",
         component: () => import("@/views/auth/RegisterView.vue"),
+        meta: { guestOnly: true },
     },
     {
         path: "/me",
@@ -37,30 +36,40 @@ const router = createRouter({
     routes,
 });
 
-router.beforeEach(async (to, from, next) => {
-    const urlParams = new URLSearchParams(window.location.search);
-    const token = urlParams.get("token");
-    const userStr = urlParams.get("user");
+router.beforeEach((to) => {
     const authStore = useAuthStore();
+    const params = new URLSearchParams(window.location.search);
+    const token = params.get("token");
+    const userStr = params.get("user");
+    const oauthError = params.get("error");
 
-    if (token && userStr) {
-        try {
-            const user = JSON.parse(decodeURIComponent(userStr));
+    // OAuth callback from the backend: ?token=...&user=... on success,
+    // ?error=... on failure. Always strip these from the visible URL.
+    if (token || oauthError) {
+        window.history.replaceState({}, document.title, window.location.pathname);
+        if (token) {
+            let user = null;
+            try {
+                user = userStr ? JSON.parse(decodeURIComponent(userStr)) : null;
+            } catch {
+                user = null; // profile view refetches the user with the token
+            }
             authStore.setAuthData(token, user);
-
-            window.history.replaceState({}, document.title, window.location.pathname);
-
-            return next("/me");
-        } catch (e) {
-            console.error("OAuth callback failed:", e);
+            return "/me";
         }
+        if (to.path !== "/login") {
+            return { path: "/login", query: { error: oauthError } };
+        }
+        return true;
     }
 
     if (to.meta.requiresAuth && !authStore.isAuthenticated) {
-        return next("/login");
+        return "/login";
     }
-
-    next();
+    if (to.meta.guestOnly && authStore.isAuthenticated) {
+        return "/me";
+    }
+    return true;
 });
 
 export default router;

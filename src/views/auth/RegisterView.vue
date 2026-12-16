@@ -2,7 +2,7 @@
     <div
         class="min-h-screen flex flex-col items-center justify-center bg-gradient-to-br from-emerald-50 to-teal-100 px-4 py-12">
         <AuthForm title="Sign Up" submit-text="Create Account" :form="form" :loading="loading" :error="error"
-            :handle-submit="register">
+            :handle-submit="register" loading-text="Creating account...">
             <template #fields="{ form }">
                 <div>
                     <input v-model="form.username" type="text" placeholder="Username"
@@ -37,7 +37,8 @@
 </template>
 
 <script setup>
-import { ref, watchEffect } from 'vue'
+import { ref } from 'vue'
+import { errorMessage } from '@/services/errors'
 import { useRouter } from 'vue-router'
 import { useAuthStore } from '@/store/auth'
 import { authService } from '@/services/auth'
@@ -57,7 +58,11 @@ const loading = ref(false)
 const error = ref('')
 
 const validateForm = () => {
-    if (form.value.username.length < 3) {
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.value.email.trim())) {
+        error.value = 'Enter a valid email address'
+        return false
+    }
+    if (form.value.username.trim().length < 3) {
         error.value = 'Username must be at least 3 characters'
         return false
     }
@@ -72,11 +77,6 @@ const validateForm = () => {
     return true
 }
 
-watchEffect(() => {
-    if (loading.value) return
-    error.value = ''
-})
-
 const register = async () => {
     if (!validateForm()) return
 
@@ -89,12 +89,7 @@ const register = async () => {
         authStore.setAuthData(authData.token, authData.user)
         router.push('/me')
     } catch (err) {
-        if (err.response?.status === 422) {
-            const errors = Object.values(err.response.data.errors).flat()
-            error.value = errors.join(', ')
-        } else {
-            error.value = err.response?.data?.message || 'Registration failed'
-        }
+        error.value = errorMessage(err, 'Registration failed')
     } finally {
         loading.value = false
     }

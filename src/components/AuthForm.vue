@@ -8,7 +8,7 @@
             <slot name="fields" :form="form" />
         </div>
 
-        <p v-if="error" class="mt-4 p-3 bg-red-50 border border-red-200 rounded-xl text-red-700 text-sm text-center">
+        <p v-if="error" role="alert" class="mt-4 p-3 bg-red-50 border border-red-200 rounded-xl text-red-700 text-sm text-center">
             {{ formatError }}
         </p>
 
@@ -16,7 +16,7 @@
             class="w-full mt-6 bg-gradient-to-r from-emerald-600 to-teal-600 text-white py-3 rounded-xl font-semibold hover:from-emerald-700 hover:to-teal-700 disabled:opacity-50 transition-all shadow-lg">
             <span v-if="loading"
                 class="animate-spin inline-block w-5 h-5 border-2 border-white border-t-transparent rounded-full mr-2"></span>
-            {{ loading ? `${submitText}ing...` : submitText }}
+            {{ loading ? loadingText : submitText }}
         </button>
 
         <p class="mt-6 text-center text-gray-600 text-sm">
@@ -48,6 +48,10 @@ const props = defineProps({
     error: {
         type: [String, Object],
         default: ''
+    },
+    loadingText: {
+        type: String,
+        default: 'Please wait...'
     },
     handleSubmit: {
         type: Function,
